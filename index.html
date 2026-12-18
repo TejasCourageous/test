@@ -62,6 +62,13 @@
     }
     .btn-pop:hover:not(:disabled) { transform: translateY(-1.5px); }
     .btn-pop:active:not(:disabled) { transform: translateY(1px) scale(0.98); }
+    .dnd-draggable { cursor: grab; user-select: none; }
+    .dnd-draggable:active { cursor: grabbing; }
+    .dnd-dragging { opacity: 0.42 !important; transform: scale(0.96); }
+    .dnd-valid { box-shadow: 0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.45) !important; border-color: #34d399 !important; }
+    .dnd-over { background: rgba(16, 185, 129, 0.28) !important; transform: scale(1.06); box-shadow: 0 0 0 3px #a3e635, 0 0 24px rgba(163, 230, 53, 0.6) !important; }
+    .dnd-release-zone { box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.55) !important; border-color: rgba(244, 63, 94, 0.6) !important; }
+    .dnd-release-over { background: rgba(244, 63, 94, 0.14) !important; box-shadow: 0 0 0 3px #fb7185 !important; }
     .cta-glow {
       background: linear-gradient(135deg, #10b981 0%, #34d399 100%);
       box-shadow: 0 10px 28px -6px rgba(16, 185, 129, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
@@ -324,18 +331,26 @@
     </div>
   </div>
 
-  <!-- Loan a Legend Modal -->
+  <!-- Loan a Legend / World-Class Coach Modal -->
   <div id="legend-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="sport-card rounded-3xl max-w-2xl w-full p-6 sm:p-7 border border-amber-400/50 shadow-2xl space-y-5 relative anim-pop">
-      <button id="legend-modal-close-btn" class="absolute top-4 right-4 p-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white" aria-label="Close">
+    <div id="legend-modal-card" class="sport-card rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col p-6 sm:p-7 border border-amber-400/50 shadow-2xl gap-4 relative anim-pop">
+      <button id="legend-modal-close-btn" class="absolute top-4 right-4 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-bold" aria-label="Close">
         <i data-lucide="x" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">Close</span>
       </button>
-      <div>
-        <div class="text-xs font-extrabold uppercase tracking-widest text-amber-300">Loan a Legend</div>
+      <div class="shrink-0 pr-16">
+        <div id="legend-modal-eyebrow" class="text-xs font-extrabold uppercase tracking-widest text-amber-300">Loan a Legend</div>
         <h3 class="font-display text-3xl font-black uppercase text-white">Sign a 97 OVR Icon for €0M</h3>
-        <p class="text-xs text-slate-300 mt-1">Pick one iconic legend to drop into an open matching position slot in your Starting XI for this season.</p>
+        <p id="legend-modal-subtitle" class="text-xs text-slate-300 mt-1">Pick one iconic legend to drop into an open matching position slot in your Starting XI for this season.</p>
       </div>
-      <div id="legend-modal-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      <div id="legend-modal-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1 flex-1 min-h-0"></div>
+      <div class="shrink-0 pt-2 border-t border-white/10 flex items-center justify-between gap-3">
+        <span class="text-[11px] text-slate-400">Your card won't be used unless you pick a player.</span>
+        <button id="legend-modal-back-btn" type="button" class="btn-pop px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>Back to Draft</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -3198,7 +3213,7 @@
     "format": "world_cup",
     "poolMode": "global",
     "teamsCount": 32,
-    "subtitle": "32 of 48 Nations · 8 Groups → R16 → Final",
+    "subtitle": "36 nations in one tournament",
     "accent": "from-amber-500/30 to-emerald-500/15 border-amber-400/50",
     "clubs": [
       {
@@ -7214,23 +7229,68 @@
         return src[Math.floor(rng() * src.length)];
       };
       const pick = arr => arr.length ? arr[Math.floor(rng() * arr.length)] : null;
-      const filterBalancedTier = (pool, d) => {
+      // 2-Axis Difficulty x Nicheness Player Pools:
+      // Easy   = 88+ OVR superstars first (steps down to 86+ -> 85+ only on late-round exhaustion in smaller leagues)
+      // Medium = 83-87 OVR starters on surface questions (no 88+ giveaways!), or 83+ known players on Nicheness-2 questions
+      // Hard   = 83+ known players on Nicheness-3/deep questions (80-82 secondary mix; avoids <80 unknowns)
+      const easySuperstarPool = (pool, att = 0, minCount = 10) => {
         if (!pool.length) return pool;
+        if (att >= 12) return pool;
+        const p88 = pool.filter(p => p.ovr >= 88);
+        const p86 = pool.filter(p => p.ovr >= 86);
+        const p85 = pool.filter(p => p.ovr >= 85);
+        const p83 = pool.filter(p => p.ovr >= 83);
+        if (att < 5 && p88.length >= minCount) return p88;
+        if (att < 8 && p86.length >= minCount) return p86;
+        if (att < 10 && p85.length >= minCount) return p85;
+        if (p83.length >= minCount) return p83;
+        return pool;
+      };
+      const mediumStarterPool = (pool, att = 0, minCount = 12) => {
+        if (!pool.length) return pool;
+        if (att >= 12) return pool;
+        const p83_87 = pool.filter(p => p.ovr >= 83 && p.ovr <= 87);
+        const p80_87 = pool.filter(p => p.ovr >= 80 && p.ovr <= 87);
+        const p80 = pool.filter(p => p.ovr >= 80);
+        if (att < 6 && p83_87.length >= minCount) return p83_87;
+        if (att < 9 && p80_87.length >= minCount) return p80_87;
+        if (p80.length >= minCount) return p80;
+        return pool;
+      };
+      const filterBalancedTier = (pool, d, att = 0) => {
+        if (!pool.length) return pool;
+        if (att >= 16) return pool; // Late-round exhaustion safety for 50-round zero-repeat guarantee
         const r = rng();
-        let sub = pool;
+        const p88 = pool.filter(p => p.ovr >= 88);
+        const p86 = pool.filter(p => p.ovr >= 86);
+        const p85 = pool.filter(p => p.ovr >= 85);
+        const p83 = pool.filter(p => p.ovr >= 83);
+        const p80_82 = pool.filter(p => p.ovr >= 80 && p.ovr <= 82);
+        const p80 = pool.filter(p => p.ovr >= 80);
         if (d === "Easy") {
-          sub = pool.filter(p => p.ovr >= 85);
-        } else if (d === "Medium") {
-          sub = r < 0.50 ? pool.filter(p => p.ovr >= 85)
-              : r < 0.90 ? pool.filter(p => p.ovr >= 76 && p.ovr <= 84)
-              : pool.filter(p => p.ovr <= 75);
-        } else {
-          // Hard: balanced 45% stars (85+ OVR) / 35% starters (76-84) / 20% non-stars (<=75)
-          sub = r < 0.45 ? pool.filter(p => p.ovr >= 85)
-              : r < 0.80 ? pool.filter(p => p.ovr >= 76 && p.ovr <= 84)
-              : pool.filter(p => p.ovr <= 75);
+          if (att < 8 && p88.length >= 10) return p88;
+          if (att < 12 && p86.length >= 10) return p86;
+          if (p85.length >= 10) return p85;
+          return p83.length >= 10 ? p83 : (p80.length >= 10 ? p80 : pool);
         }
-        return sub.length >= 12 ? sub : pool;
+        // Medium & Hard: heavily favor 83+ known stars/starters (niche questions), remainder 80-82; avoid <80 unknowns
+        const starCutoff = d === "Medium" ? 0.80 : 0.78;
+        if (att < 12) {
+          const primary = r < starCutoff ? p83 : (p80_82.length >= 12 ? p80_82 : p83);
+          if (primary.length >= 12) return primary;
+          if (p80.length >= 12) return p80;
+        } else {
+          if (p80.length >= 12) return p80;
+        }
+        return pool;
+      };
+      const knownPool = (pool, att = 0, minCount = 24) => {
+        if (att >= 16) return pool;
+        const p83 = pool.filter(p => p.ovr >= 83);
+        const p80 = pool.filter(p => p.ovr >= 80);
+        if (att < 10 && rng() < 0.78 && p83.length >= minCount) return p83;
+        if (p80.length >= minCount) return p80;
+        return pool;
       };
 
       for (let attempt = 0; attempt < 25; attempt++) {
@@ -7239,8 +7299,10 @@
         // ---------------- EASY CATEGORIES (Casual Fan) ----------------
         if (category === "star_club") {
           const isUnseenClub = p => !seenSet.has(`E_CLUB_${compId}_${p.id}`) && !seenSet.has(`H_${hashString(`E_CLUB_${compId}_${p.id}`)}`) && !seenSet.has(`FACT_CLUB_${p.id}`);
-          const stars = clubPlayers.filter(p => p.ovr >= 85 && isUnseenClub(p));
-          const starters = stars.length ? stars : clubPlayers.filter(p => p.ovr >= 78 && isUnseenClub(p));
+          const s88 = clubPlayers.filter(p => p.ovr >= 88 && isUnseenClub(p));
+          const s86 = s88.length ? s88 : clubPlayers.filter(p => p.ovr >= 86 && isUnseenClub(p));
+          const stars = s86.length ? s86 : clubPlayers.filter(p => p.ovr >= 85 && isUnseenClub(p));
+          const starters = stars.length ? stars : clubPlayers.filter(p => p.ovr >= 82 && isUnseenClub(p));
           const fallbackPool = starters.length ? starters : clubPlayers.filter(isUnseenClub);
           const p = pickPreferFresh(fallbackPool.length ? fallbackPool : clubPlayers, x => x.name);
           const clubPool = [...new Set(clubPlayers.map(x => x.club))].filter(c => c !== p.club);
@@ -7269,8 +7331,10 @@
           }
         } else if (category === "star_position") {
           const isUnseenPos = p => !seenSet.has(`E_POS_${compId}_${p.id}`) && !seenSet.has(`H_${hashString(`E_POS_${compId}_${p.id}`)}`) && !seenSet.has(`FACT_POS_${p.id}`);
-          const stars = scopedPlayers.filter(p => p.ovr >= 85 && isUnseenPos(p));
-          const starters = stars.length ? stars : scopedPlayers.filter(p => p.ovr >= 78 && isUnseenPos(p));
+          const s88 = scopedPlayers.filter(p => p.ovr >= 88 && isUnseenPos(p));
+          const s86 = s88.length ? s88 : scopedPlayers.filter(p => p.ovr >= 86 && isUnseenPos(p));
+          const stars = s86.length ? s86 : scopedPlayers.filter(p => p.ovr >= 85 && isUnseenPos(p));
+          const starters = stars.length ? stars : scopedPlayers.filter(p => p.ovr >= 82 && isUnseenPos(p));
           const fallbackPool = starters.length ? starters : scopedPlayers.filter(isUnseenPos);
           const p = pickPreferFresh(fallbackPool.length ? fallbackPool : scopedPlayers, x => x.name);
           if (p) {
@@ -7286,8 +7350,10 @@
         } else if (category === "star_nationality") {
           const natPool = scopedPlayers.filter(p => p.nation);
           const isUnseenNat = p => !seenSet.has(`E_NAT_${compId}_${p.id}`) && !seenSet.has(`H_${hashString(`E_NAT_${compId}_${p.id}`)}`) && !seenSet.has(`FACT_NAT_${p.id}`);
-          const stars = natPool.filter(p => p.ovr >= 85 && isUnseenNat(p));
-          const starters = stars.length ? stars : natPool.filter(p => p.ovr >= 78 && isUnseenNat(p));
+          const s88 = natPool.filter(p => p.ovr >= 88 && isUnseenNat(p));
+          const s86 = s88.length ? s88 : natPool.filter(p => p.ovr >= 86 && isUnseenNat(p));
+          const stars = s86.length ? s86 : natPool.filter(p => p.ovr >= 85 && isUnseenNat(p));
+          const starters = stars.length ? stars : natPool.filter(p => p.ovr >= 82 && isUnseenNat(p));
           const fallbackPool = starters.length ? starters : natPool.filter(isUnseenNat);
           const p = pickPreferFresh(fallbackPool.length ? fallbackPool : natPool, x => x.name);
           const allNats = [...new Set(ALL_PLAYERS.map(x => x.nation).filter(Boolean))];
@@ -7385,7 +7451,8 @@
             }
           }
         } else if (category === "secondary_position") {
-          const multi = scopedPlayers.filter(p => getPlayerPositions(p).length >= 2);
+          const multiAll = scopedPlayers.filter(p => getPlayerPositions(p).length >= 2);
+          const multi = knownPool(multiAll, attempt, 16);
           const p = pickPreferFresh(multi, x => x.name);
           if (p) {
             const pPos = getPlayerPositions(p);
@@ -7614,8 +7681,7 @@
             };
           }
         } else if (category === "reverse_club_player") {
-          const easyTop = scopedPlayers.filter(p => p.ovr >= 85); const easyMid = scopedPlayers.filter(p => p.ovr >= 76); const easyStars = (seenSet.size < 180 && easyTop.length >= 16) ? easyTop : (seenSet.size < 900 && easyMid.length >= 30) ? easyMid : scopedPlayers;
-          const ePool = easyStars.length >= 20 ? easyStars : scopedPlayers;
+          const ePool = easySuperstarPool(scopedPlayers, attempt, 12);
           const clubsWithPlayers = [...new Set(ePool.map(p => p.club))].filter(c => ePool.filter(p => p.club === c).length >= 2);
           const club = pick(clubsWithPlayers);
           if (club) {
@@ -7631,8 +7697,7 @@
             }
           }
         } else if (category === "easy_pos_quartet") {
-          const easyTop = scopedPlayers.filter(p => p.ovr >= 85); const easyMid = scopedPlayers.filter(p => p.ovr >= 76); const easyStars = (seenSet.size < 180 && easyTop.length >= 16) ? easyTop : (seenSet.size < 900 && easyMid.length >= 30) ? easyMid : scopedPlayers;
-          const ePool = easyStars.length >= 20 ? easyStars : scopedPlayers;
+          const ePool = easySuperstarPool(scopedPlayers, attempt, 12);
           const grpPick = pick(["GK", "DEF", "MID", "FWD"]);
           const grpNames = { GK: "Goalkeeper", DEF: "Defender", MID: "Midfielder", FWD: "Forward" };
           const ans = pickPreferFresh(ePool.filter(p => POS_GROUP[p.pos] === grpPick), x => x.name);
@@ -7646,8 +7711,7 @@
             };
           }
         } else if (category === "easy_teammate_check") {
-          const easyTop = scopedPlayers.filter(p => p.ovr >= 85); const easyMid = scopedPlayers.filter(p => p.ovr >= 76); const easyStars = (seenSet.size < 180 && easyTop.length >= 16) ? easyTop : (seenSet.size < 900 && easyMid.length >= 30) ? easyMid : scopedPlayers;
-          const ePool = easyStars.length >= 20 ? easyStars : scopedPlayers;
+          const ePool = easySuperstarPool(scopedPlayers, attempt, 12);
           const clubsWith2 = [...new Set(ePool.map(p => p.club))].filter(c => ePool.filter(p => p.club === c).length >= 2);
           const club = pick(clubsWith2);
           if (club) {
@@ -7663,14 +7727,15 @@
             }
           }
         } else if (category === "pos_odd_one_out") {
+          const kp = knownPool(scopedPlayers, attempt, 30);
           const byPos = {};
-          for (const p of scopedPlayers) { (byPos[p.pos] = byPos[p.pos] || []).push(p); }
+          for (const p of kp) { (byPos[p.pos] = byPos[p.pos] || []).push(p); }
           const validPos = Object.keys(byPos).filter(pos => byPos[pos].length >= 4);
           const mainPos = pick(validPos);
           if (mainPos) {
             const trio = shuffleWithRng(byPos[mainPos], rng).slice(0, 3);
-            const sameGrpDiff = scopedPlayers.filter(p => p.pos !== mainPos && !getPlayerPositions(p).includes(mainPos) && POS_GROUP[p.pos] === POS_GROUP[mainPos]);
-            const diffPool = sameGrpDiff.length >= 3 ? sameGrpDiff : scopedPlayers.filter(p => p.pos !== mainPos && !getPlayerPositions(p).includes(mainPos));
+            const sameGrpDiff = kp.filter(p => p.pos !== mainPos && !getPlayerPositions(p).includes(mainPos) && POS_GROUP[p.pos] === POS_GROUP[mainPos]);
+            const diffPool = sameGrpDiff.length >= 3 ? sameGrpDiff : kp.filter(p => p.pos !== mainPos && !getPlayerPositions(p).includes(mainPos));
             const odd = pick(diffPool);
             if (trio.length === 3 && odd) {
               const opts = shuffleWithRng([...trio.map(x => x.name), odd.name], rng);
@@ -7682,13 +7747,14 @@
             }
           }
         } else if (category === "club_odd_one_out") {
+          const kp = knownPool(clubPlayers, attempt, 30);
           const byClub = {};
-          for (const p of scopedPlayers) { (byClub[p.club] = byClub[p.club] || []).push(p); }
+          for (const p of kp) { (byClub[p.club] = byClub[p.club] || []).push(p); }
           const validClubs = Object.keys(byClub).filter(c => byClub[c].length >= 4);
           const mainClub = pick(validClubs);
           if (mainClub) {
             const trio = shuffleWithRng(byClub[mainClub], rng).slice(0, 3);
-            const odd = pick(scopedPlayers.filter(p => p.club !== mainClub));
+            const odd = pick(kp.filter(p => p.club !== mainClub));
             if (trio.length === 3 && odd) {
               const opts = shuffleWithRng([...trio.map(x => x.name), odd.name], rng);
               qObj = {
@@ -7798,11 +7864,12 @@
             }
           }
         } else if (category === "mid_role_match") {
+          const kp = knownPool(scopedPlayers, attempt, 30);
           const targetPos = pick(["GK", "CB", "RB", "LB", "CDM", "CM", "CAM", "RW", "LW", "CF"]);
-          const cands = scopedPlayers.filter(p => p.pos === targetPos);
+          const cands = kp.filter(p => p.pos === targetPos);
           const ans = pick(cands);
           if (ans) {
-            const wrongs = shuffleWithRng(scopedPlayers.filter(p => p.id !== ans.id && p.pos !== targetPos && !getPlayerPositions(p).includes(targetPos)), rng).slice(0, 3);
+            const wrongs = shuffleWithRng(kp.filter(p => p.id !== ans.id && p.pos !== targetPos && !getPlayerPositions(p).includes(targetPos)), rng).slice(0, 3);
             if (wrongs.length === 3) {
               const opts = shuffleWithRng([ans.name, ...wrongs.map(w => w.name)], rng);
               qObj = {
@@ -7879,7 +7946,7 @@
         
         // === CLEAN REAL-WORLD ROSTER & NATIONALITY CATEGORIES (ZERO OVR/RATING COPOUTS) ===
         } else if (category === "mid_player_club") {
-          const src = filterBalancedTier(clubPlayers, "Medium");
+          const src = mediumStarterPool(clubPlayers, attempt, 12);
           const p = pickPreferFresh(src, x => x.name);
           const clubPool = [...new Set(clubPlayers.map(x => x.club))].filter(c => c !== p.club);
           if (p && clubPool.length >= 3) {
@@ -7892,7 +7959,7 @@
             };
           }
         } else if (category === "hard_deep_club") {
-          const src = filterBalancedTier(clubPlayers, "Hard");
+          const src = filterBalancedTier(clubPlayers, "Hard", attempt);
           const p = pickPreferFresh(src, x => x.name);
           const clubPool = [...new Set(clubPlayers.map(x => x.club))].filter(c => c !== p.club);
           if (p && clubPool.length >= 3) {
@@ -7905,7 +7972,7 @@
             };
           }
         } else if (category === "mid_player_nat") {
-          const src = filterBalancedTier(scopedPlayers.filter(p => p.nation), "Medium");
+          const src = mediumStarterPool(scopedPlayers.filter(p => p.nation), attempt, 12);
           const p = pickPreferFresh(src, x => x.name);
           const allNats = [...new Set(ALL_PLAYERS.map(x => x.nation).filter(Boolean))];
           if (p && p.nation && allNats.length >= 4) {
@@ -7918,7 +7985,7 @@
             };
           }
         } else if (category === "hard_deep_nat") {
-          const src = filterBalancedTier(scopedPlayers.filter(p => p.nation), "Hard");
+          const src = filterBalancedTier(scopedPlayers.filter(p => p.nation), "Hard", attempt);
           const p = pickPreferFresh(src, x => x.name);
           const allNats = [...new Set(ALL_PLAYERS.map(x => x.nation).filter(Boolean))];
           if (p && p.nation && allNats.length >= 4) {
@@ -7931,7 +7998,7 @@
             };
           }
         } else if (category === "nat_club_combo") {
-          const pool = filterBalancedTier(clubPlayers.filter(p => p.nation && p.club), "Medium");
+          const pool = filterBalancedTier(clubPlayers.filter(p => p.nation && p.club), "Medium", attempt);
           const p = pickPreferFresh(pool, x => x.name);
           if (p) {
             const wrongs = shuffleWithRng(pool.filter(x => x.id !== p.id && !(x.club === p.club && x.nation === p.nation)), rng).slice(0, 3);
@@ -7945,7 +8012,7 @@
             }
           }
         } else if (category === "hard_nat_club_exact") {
-          const pool = filterBalancedTier(clubPlayers.filter(p => p.nation && p.club && p.pos), "Hard");
+          const pool = filterBalancedTier(clubPlayers.filter(p => p.nation && p.club && p.pos), "Hard", attempt);
           const p = pickPreferFresh(pool, x => x.name);
           if (p) {
             const wrongs = shuffleWithRng(pool.filter(x => x.id !== p.id && !(x.club === p.club && x.nation === p.nation && x.pos === p.pos)), rng).slice(0, 3);
@@ -7959,10 +8026,11 @@
             }
           }
         } else if (category === "hard_teammate_pair") {
-          const clubs = [...new Set(clubPlayers.map(x => x.club))];
+          const kp = knownPool(clubPlayers, attempt, 24);
+          const clubs = [...new Set(kp.map(x => x.club))].filter(c => kp.filter(x => x.club === c).length >= 2);
           const club = pick(clubs);
-          const members = clubPlayers.filter(x => x.club === club);
-          const outsiders = clubPlayers.filter(x => x.club !== club);
+          const members = kp.filter(x => x.club === club);
+          const outsiders = kp.filter(x => x.club !== club);
           if (members.length >= 2 && outsiders.length >= 6) {
             const pair = shuffleWithRng(members, rng).slice(0, 2);
             const ans = `${pair[0].name} & ${pair[1].name}`;
@@ -7984,13 +8052,14 @@
             }
           }
         } else if (category === "hard_compatriot_pair") {
+          const kp = knownPool(scopedPlayers, attempt, 24);
           const byNat = {};
-          scopedPlayers.forEach(p => { if (p.nation) (byNat[p.nation] = byNat[p.nation] || []).push(p); });
+          kp.forEach(p => { if (p.nation) (byNat[p.nation] = byNat[p.nation] || []).push(p); });
           const validNats = Object.keys(byNat).filter(n => byNat[n].length >= 2);
           const nat = pick(validNats);
           if (nat) {
             const pair = shuffleWithRng(byNat[nat], rng).slice(0, 2);
-            const outsiders = shuffleWithRng(scopedPlayers.filter(p => p.nation && p.nation !== nat), rng);
+            const outsiders = shuffleWithRng(kp.filter(p => p.nation && p.nation !== nat), rng);
             const ans = `${pair[0].name} & ${pair[1].name}`;
             const wPairs = [];
             for (let k = 0; k < 3 && (k * 2 + 1) < outsiders.length; k++) {
@@ -8009,7 +8078,7 @@
             }
           }
         } else if (category === "hard_pos_exact") {
-          const src = filterBalancedTier(scopedPlayers.filter(p => p.pos !== "GK"), "Hard");
+          const src = filterBalancedTier(scopedPlayers.filter(p => p.pos !== "GK"), "Hard", attempt);
           const p = pickPreferFresh(src, x => x.name);
           if (p) {
             const pPos = getPlayerPositions(p);
@@ -8046,8 +8115,8 @@
           const allRows = HISTORICAL_ALMANAC.leagues[compId] || [];
           const getYr = r => parseInt(String(r[0]).slice(0, 4), 10) || 2000;
           let rows = allRows;
-          if (diff === "Easy") rows = allRows.filter(r => getYr(r) >= 2015);
-          else if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2002 && getYr(r) <= 2024);
+          if (diff === "Easy") rows = allRows.filter(r => getYr(r) >= 2018);
+          else if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2008 && getYr(r) <= 2023);
           if (rows.length < 4) rows = allRows;
           if (rows && rows.length >= 4) {
             const row = pick(rows);
@@ -8068,8 +8137,8 @@
           const allRows = HISTORICAL_ALMANAC.leagues[compId] || [];
           const getYr = r => parseInt(String(r[0]).slice(0, 4), 10) || 2000;
           let rows = allRows;
-          if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2005);
-          else if (diff === "Hard") rows = rng() < 0.55 ? allRows.filter(r => getYr(r) >= 2014) : allRows.filter(r => getYr(r) < 2014);
+          if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2012);
+          else if (diff === "Hard") rows = allRows.filter(r => getYr(r) <= 2016);
           if (rows.length < 4) rows = allRows;
           if (rows && rows.length >= 4) {
             const row = pick(rows);
@@ -8090,8 +8159,8 @@
           const allRows = (HISTORICAL_ALMANAC.leagues[compId] || []).filter(r => r[3] && !r[3].includes("/"));
           const getYr = r => parseInt(String(r[0]).slice(0, 4), 10) || 2000;
           let rows = allRows;
-          if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2005);
-          else if (diff === "Hard") rows = rng() < 0.55 ? allRows.filter(r => getYr(r) >= 2014) : allRows.filter(r => getYr(r) < 2014);
+          if (diff === "Medium") rows = allRows.filter(r => getYr(r) >= 2012);
+          else if (diff === "Hard") rows = allRows.filter(r => getYr(r) <= 2016);
           if (rows.length < 4) rows = allRows;
           if (rows.length >= 4) {
             const row = pick(rows);
@@ -8111,12 +8180,12 @@
         } else if (category === "alm_ucl_final") {
           const allRows = HISTORICAL_ALMANAC.ucl_finals;
           let rows = allRows;
-          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2015);
-          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 2000);
-          else if (diff === "Hard") rows = rng() < 0.55 ? allRows.filter(r => r[0] >= 2014) : allRows.filter(r => r[0] < 2014);
+          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2018);
+          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 2008 && r[0] <= 2024);
+          else if (diff === "Hard") rows = allRows.filter(r => r[0] <= 2016);
           if (rows.length < 4) rows = allRows;
           const row = pick(rows);
-          const mode = diff === "Easy" ? 1 : (diff === "Medium" ? Math.floor(rng() * 2) : Math.floor(rng() * 3));
+          const mode = diff === "Easy" ? 1 : (diff === "Medium" ? Math.floor(rng() * 2) : (rng() < 0.55 ? 2 : 0));
           const era = row[0] >= 2020 ? "recent" : "classic";
           if (mode === 0) {
             const cities = [...new Set(allRows.map(r => r[4]))].filter(c => c !== row[4]);
@@ -8151,12 +8220,12 @@
           const allRows = useEuro ? HISTORICAL_ALMANAC.euro_finals : HISTORICAL_ALMANAC.wc_finals;
           const tName = useEuro ? "UEFA European Championship" : "FIFA World Cup";
           let rows = allRows;
-          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2010);
-          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 1990);
-          else if (diff === "Hard") rows = rng() < 0.55 ? allRows.filter(r => r[0] >= 2010) : allRows.filter(r => r[0] < 2010);
+          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2016);
+          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 2000 && r[0] <= 2022);
+          else if (diff === "Hard") rows = allRows.filter(r => r[0] <= 2014);
           if (rows.length < 4) rows = allRows;
           const row = pick(rows);
-          const mode = diff === "Easy" ? Math.floor(rng() * 2) : (diff === "Medium" ? Math.floor(rng() * 2) : Math.floor(rng() * 3));
+          const mode = diff === "Easy" ? Math.floor(rng() * 2) : (diff === "Medium" ? Math.floor(rng() * 2) : (rng() < 0.6 ? 2 : 1));
           const era = row[0] >= 2020 ? "recent" : "classic";
           if (mode === 0) {
             const hosts = [...new Set(allRows.map(r => r[1]))].filter(h => h !== row[1]);
@@ -8189,9 +8258,9 @@
         } else if (category === "alm_ballon_dor") {
           const allRows = HISTORICAL_ALMANAC.ballon_dor;
           let rows = allRows;
-          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2008);
-          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 1998);
-          else if (diff === "Hard") rows = rng() < 0.55 ? allRows.filter(r => r[0] >= 2005) : allRows.filter(r => r[0] < 2005);
+          if (diff === "Easy") rows = allRows.filter(r => r[0] >= 2018);
+          else if (diff === "Medium") rows = allRows.filter(r => r[0] >= 2006 && r[0] <= 2022);
+          else if (diff === "Hard") rows = allRows.filter(r => r[0] <= 2012);
           if (rows.length < 4) rows = allRows;
           const row = pick(rows);
           const others = [...new Set(allRows.map(r => r[1]))].filter(p => p !== row[1]);
@@ -8205,7 +8274,7 @@
         } else if (category === "roster_nat_trio_odd") {
           const src = diff === "Easy"
             ? ((seenSet.size < 600 && scopedPlayers.filter(p => p.nation && p.ovr >= 85).length >= 40) ? scopedPlayers.filter(p => p.nation && p.ovr >= 85) : scopedPlayers.filter(p => p.nation))
-            : (rng() < 0.78 ? scopedPlayers.filter(p => p.nation && p.ovr >= 76) : scopedPlayers.filter(p => p.nation));
+            : knownPool(scopedPlayers.filter(p => p.nation), attempt, 24);
           const byNat = {};
           for (const p of src) { (byNat[p.nation] = byNat[p.nation] || []).push(p); }
           const validNats = Object.keys(byNat).filter(n => byNat[n].length >= 4);
@@ -8224,8 +8293,8 @@
           }
         } else if (category === "roster_club_trio_odd") {
           const src = diff === "Easy"
-            ? (clubPlayers.filter(p => p.ovr >= 85).length >= 40 ? clubPlayers.filter(p => p.ovr >= 85) : clubPlayers)
-            : (rng() < 0.78 ? clubPlayers.filter(p => p.ovr >= 76) : clubPlayers);
+            ? easySuperstarPool(clubPlayers, attempt, 16)
+            : knownPool(clubPlayers, attempt, 24);
           const byClub = {};
           for (const p of src) { (byClub[p.club] = byClub[p.club] || []).push(p); }
           const validClubs = Object.keys(byClub).filter(c => byClub[c].length >= 4);
@@ -8244,8 +8313,8 @@
           }
         } else if (category === "roster_country_pair") {
           const src = diff === "Easy"
-            ? ((seenSet.size < 600 && scopedPlayers.filter(p => p.nation && p.ovr >= 85).length >= 40) ? scopedPlayers.filter(p => p.nation && p.ovr >= 85) : scopedPlayers.filter(p => p.nation))
-            : (rng() < 0.78 ? scopedPlayers.filter(p => p.nation && p.ovr >= 76) : scopedPlayers.filter(p => p.nation));
+            ? easySuperstarPool(scopedPlayers.filter(p => p.nation), attempt, 12)
+            : knownPool(scopedPlayers.filter(p => p.nation), attempt, 24);
           const byNat = {};
           for (const p of src) { (byNat[p.nation] = byNat[p.nation] || []).push(p); }
           const validNats = Object.keys(byNat).filter(n => byNat[n].length >= 3);
@@ -8660,9 +8729,30 @@
         return false;
       };
 
-      // 1. Pick UNSEEN curated questions strictly matching (compId, diff) with 3:2 Recent:Classic balance on Medium & Hard!
+      // 1. 2-Axis Difficulty x Nicheness Curated Router (prevents obscure trivia on Easy & surface giveaways on Hard)
+      const getEffectiveCuratedDiff = q => {
+        const txt = String(q.q || "");
+        const years = (txt.match(/\b(19\d{2}|20\d{2})\b/g) || []).map(Number);
+        const minYr = years.length ? Math.min(...years) : null;
+        const isNiche3 = /(youth academy|academy graduate|shirt number|squad number|founded in|what year was|exact score|runner-up|runners-up|finished second|lost the .* final|all-time record|how many goals did|fastest goal|youngest scorer|oldest player)/i.test(txt) || (minYr !== null && minYr <= 2005);
+        const isNiche2 = /(former club|before joining|nickname|derby|golden boot|top scorer|relegated|treble|invincible|unbeaten|captain)/i.test(txt) || (minYr !== null && minYr >= 2006 && minYr <= 2017);
+        const isSurface = /^(which club does|which national team|what country does|what is the home stadium|in which city)/i.test(txt);
+        if (q.diff === "Easy") {
+          if (isNiche3) return "Hard";
+          if (minYr !== null && minYr <= 2014) return "Medium";
+          return "Easy";
+        }
+        if (q.diff === "Medium") {
+          if (isNiche3 && minYr !== null && minYr <= 2008) return "Hard";
+          return "Medium";
+        }
+        // Hard
+        if (isSurface && !isNiche3 && !isNiche2) return "Medium";
+        return "Hard";
+      };
+
       const curatedPool = shuffleWithRng(
-        CURATED_TRIVIA.filter(q => q.comp === compId && q.diff === diff),
+        CURATED_TRIVIA.filter(q => q.comp === compId && getEffectiveCuratedDiff(q) === diff),
         rng
       );
       const unseenCurated = curatedPool.filter(q => !seenSet.has(q.q) && !seenSet.has(qHash(q.q)));
@@ -8677,23 +8767,26 @@
         for (const q of unseenRecent.slice(0, 2)) addQuestion({ ...q, sig: q.q, era: "recent" });
         for (const q of unseenClassic.slice(0, 2)) addQuestion({ ...q, sig: q.q, era: "classic" });
       } else {
-        // Easy: balanced 5 curated + 5 dynamic real-world questions per round
-        for (const q of unseenCurated.slice(0, 5)) addQuestion({ ...q, sig: q.q, era: isClassicQ(q.q) ? "classic" : "recent" });
+        // Easy: balanced 4 curated + 6 dynamic 88+ superstar questions per round
+        for (const q of unseenCurated.slice(0, 4)) addQuestion({ ...q, sig: q.q, era: isClassicQ(q.q) ? "classic" : "recent" });
       }
 
-      // 2. Strict Tier-Specific Category Decks (1-Per-Category Diversity Rule!)
+      // 2. Strict 2-Axis (Fame x Nicheness) Category Decks — Full Variety, Clean Difficulty Separation!
+      // Easy   = Nicheness 1 + 88+ Superstars + Recent Era (2018+)
+      // Medium = Nicheness 1 (83-87 Starters) + Nicheness 2 (83+ Known Players) + 2008-2024 Era
+      // Hard   = Nicheness 3 (83+ Known Players) + Deep Deductions + Pre-2016 Classics (Zero Nicheness-1 giveaways!)
       const TIER_CATEGORIES = {
-        Easy:   ["star_club", "big_stadium", "star_position", "star_nationality", "club_city", "reverse_club_player", "easy_pos_quartet", "easy_teammate_check", "easy_club_pair", "alm_season_champ", "alm_ballon_dor", "roster_club_trio_odd", "roster_country_pair"],
-        Medium: ["mid_player_club", "mid_player_nat", "mid_role_match", "nat_club_combo", "former_club", "club_nickname", "derby_rival", "secondary_position", "pos_odd_one_out", "club_odd_one_out", "youth_academy", "shirt_number", "alm_season_champ", "alm_runner_up", "alm_top_scorer", "alm_ballon_dor", "roster_nat_trio_odd", "roster_country_pair"],
-        Hard:   ["hard_deep_club", "hard_deep_nat", "hard_pos_exact", "hard_nat_club_exact", "hard_teammate_pair", "hard_compatriot_pair", "youth_academy", "shirt_number", "club_founded", "trophy_count", "dual_position_tactics", "reverse_academy", "reverse_shirt_number", "niche_former_club", "alm_runner_up", "alm_top_scorer", "alm_ballon_dor", "roster_nat_trio_odd", "roster_club_trio_odd"]
+        Easy:   ["star_club", "big_stadium", "star_position", "star_nationality", "club_city", "reverse_club_player", "easy_pos_quartet", "easy_teammate_check", "easy_club_pair", "recent_champion", "alm_season_champ", "alm_ballon_dor", "roster_country_pair", "roster_club_trio_odd"],
+        Medium: ["mid_player_club", "mid_player_nat", "mid_role_match", "nat_club_combo", "former_club", "club_nickname", "derby_rival", "secondary_position", "pos_odd_one_out", "club_odd_one_out", "alm_season_champ", "alm_runner_up", "alm_top_scorer", "alm_ballon_dor", "roster_nat_trio_odd", "roster_country_pair", "roster_club_trio_odd"],
+        Hard:   ["hard_pos_exact", "hard_nat_club_exact", "hard_teammate_pair", "hard_compatriot_pair", "hard_pos_trio_odd", "exact_pos_quartet", "youth_academy", "shirt_number", "club_founded", "trophy_count", "dual_position_tactics", "reverse_academy", "reverse_shirt_number", "niche_former_club", "alm_runner_up", "alm_top_scorer", "alm_ballon_dor", "roster_nat_trio_odd", "roster_club_trio_odd"]
       };
 
-      // World Cup is international-first, with 600+ verified non-copout questions per difficulty
+      // World Cup is international-first, with 50-round zero-repeat safety per difficulty
       let catOrder = shuffleWithRng(TIER_CATEGORIES[diff] || TIER_CATEGORIES.Medium, rng);
       if (compId === "world_cup") {
-        if (diff === "Easy") catOrder = shuffleWithRng(["star_nationality", "star_position", "star_club", "reverse_club_player", "easy_pos_quartet", "easy_teammate_check", "easy_club_pair", "alm_wc_euro", "alm_ballon_dor", "roster_country_pair", "roster_club_trio_odd"], rng);
+        if (diff === "Easy") catOrder = shuffleWithRng(["star_nationality", "star_position", "star_club", "reverse_club_player", "easy_pos_quartet", "easy_teammate_check", "easy_club_pair", "alm_wc_euro", "alm_ballon_dor", "roster_country_pair"], rng);
         else if (diff === "Medium") catOrder = shuffleWithRng(["mid_player_nat", "mid_player_club", "mid_role_match", "nat_club_combo", "former_club", "secondary_position", "pos_odd_one_out", "club_odd_one_out", "alm_wc_euro", "alm_ballon_dor", "roster_nat_trio_odd", "roster_country_pair"], rng);
-        else catOrder = shuffleWithRng(["hard_deep_nat", "hard_deep_club", "hard_pos_exact", "hard_nat_club_exact", "hard_teammate_pair", "hard_compatriot_pair", "youth_academy", "shirt_number", "dual_position_tactics", "reverse_academy", "reverse_shirt_number", "alm_wc_euro", "alm_ballon_dor", "roster_nat_trio_odd", "roster_club_trio_odd"], rng);
+        else catOrder = shuffleWithRng(["hard_pos_exact", "hard_nat_club_exact", "hard_teammate_pair", "hard_compatriot_pair", "hard_pos_trio_odd", "exact_pos_quartet", "youth_academy", "shirt_number", "dual_position_tactics", "reverse_academy", "reverse_shirt_number", "alm_wc_euro", "alm_ballon_dor", "roster_nat_trio_odd", "roster_club_trio_odd"], rng);
       } else if (compId === "champions_league") {
         catOrder = shuffleWithRng([...catOrder, "alm_ucl_final", "alm_ballon_dor"], rng);
       }
@@ -8744,13 +8837,13 @@
       // Pass C: only if the player genuinely exhausted 100% of unseen pool, draw shuffled recycled questions while STILL respecting 50-round cooldown first
       let safety = 0;
       const fallbackOrder = shuffleWithRng(catOrder, rng);
-      while (chosen.length < count && safety < 50) {
+      while (chosen.length < count && safety < 110) {
         safety++;
         const cat = fallbackOrder[safety % fallbackOrder.length];
-        const promptGuard = safety <= 35 ? recentPromptSet : null;
+        const promptGuard = safety <= 90 ? recentPromptSet : null;
         const q = generateCategoryQuestion(compId, diff, cat, rng, roundSigs, new Set(), promptGuard);
         if (q) {
-          if (safety > 35) recentPromptSet.delete(qHash(q.q));
+          if (safety > 90) recentPromptSet.delete(qHash(q.q));
           addQuestion(q);
         }
       }
@@ -8807,7 +8900,7 @@
     ];
 
     // =========================================================================
-    // 5. ACHIEVEMENTS CATALOG: 70 COMPETITION (7 × 10) + 45 DIFFICULTY (3 × 15) + 50 CAREER = 165 TOTAL
+    // 5. ACHIEVEMENTS CATALOG: 70 COMPETITION (7 × 10) + 60 DIFFICULTY (3 × 20) + 50 CAREER = 180 TOTAL
     // =========================================================================
     const COMP_ACH_BLUEPRINT = [
       // Short-Term (2)
@@ -8907,24 +9000,29 @@
     ];
 
     const DIFF_ACH_BLUEPRINT = [
-      // Short-Term (3)
-      { key: "g3",      title: "Getting Started",  desc: d => `Complete 3 runs on ${d} difficulty.`,                       base: 80,   icon: "flag",         stat: "played",        target: 3   },
-      { key: "w1",      title: "First Trophy",     desc: d => `Win your 1st trophy on ${d} difficulty.`,                   base: 120,  icon: "trophy",       stat: "titles",        target: 1   },
-      { key: "q8_3",    title: "Sharp Streak",     desc: d => `Score 8+ right in 3 trivia rounds on ${d}.`,                base: 140,  icon: "brain",        stat: "highRounds",    target: 3   },
-      // Medium-Term (6)
-      { key: "g15",     title: "Grinder",          desc: d => `Complete 15 runs on ${d} difficulty.`,                      base: 240,  icon: "calendar",     stat: "played",        target: 15  },
-      { key: "top4_10", title: "Top-Four Staple",  desc: d => `Finish Top 4 (or SF+) 10 times on ${d}.`,                   base: 320,  icon: "trending-up",  stat: "top4",          target: 10  },
-      { key: "w5",      title: "Serial Winner",    desc: d => `Win 5 trophies on ${d} difficulty.`,                        base: 420,  icon: "trophy",       stat: "titles",        target: 5   },
-      { key: "comps3",  title: "Globe Trotter",    desc: d => `Win 3 different competitions on ${d}.`,                     base: 400,  icon: "globe",        stat: "compsWonCount", target: 3   },
-      { key: "q10_3",   title: "3× Spotless 10/10",desc: d => `Score 3 perfect 10/10 trivia rounds on ${d}.`,              base: 450,  icon: "flame",        stat: "perfectRounds", target: 3   },
-      { key: "award5",  title: "Star Factory",     desc: d => `Win 5 Golden Boot or Playmaker awards on ${d}.`,            base: 360,  icon: "target",       stat: "indivAwards",   target: 5   },
-      // Long-Term (6)
-      { key: "g40",     title: "Veteran",          desc: d => `Complete 40 runs on ${d} difficulty.`,                      base: 650,  icon: "medal",        stat: "played",        target: 40  },
-      { key: "g100",    title: "Centurion",        desc: d => `Complete 100 runs on ${d} difficulty.`,                     base: 1400, icon: "sparkles",     stat: "played",        target: 100, hardLegend: true },
-      { key: "w20",     title: "Dynasty Boss",     desc: d => `Win 20 trophies on ${d} difficulty.`,                       base: 1200, icon: "crown",        stat: "titles",        target: 20  },
-      { key: "comps7",  title: "Grand Slam",       desc: d => `Win all 7 competitions on ${d} difficulty.`,                base: 1400, icon: "globe",        stat: "compsWonCount", target: 7,   bonusItem: "pu_legend", bonusLabel: "+1 Legend" },
-      { key: "inv3",    title: "Untouchable",      desc: d => `Finish 3 unbeaten campaigns on ${d}.`,                      base: 950,  icon: "shield-check", stat: "invincible",    target: 3   },
-      { key: "q500",    title: "500 Trivia Right", desc: d => `Answer 500 trivia questions right on ${d}.`,                base: 750,  icon: "book-open",    stat: "triviaCorrect", target: 500 }
+      // Short-Term (4)
+      { key: "g3",      title: "Getting Started",   desc: d => `Complete 3 runs on ${d} difficulty.`,                       base: 80,   icon: "flag",         stat: "played",        target: 3    },
+      { key: "top4_3",  title: "Contender",         desc: d => `Finish Top 4 (or SF+) 3 times on ${d}.`,                    base: 100,  icon: "trending-up",  stat: "top4",          target: 3    },
+      { key: "w1",      title: "First Trophy",      desc: d => `Win your 1st trophy on ${d} difficulty.`,                   base: 120,  icon: "trophy",       stat: "titles",        target: 1    },
+      { key: "q8_3",    title: "Sharp Streak",      desc: d => `Score 8+ right in 3 trivia rounds on ${d}.`,                base: 140,  icon: "brain",        stat: "highRounds",    target: 3    },
+      // Medium-Term (8)
+      { key: "g15",     title: "Grinder",           desc: d => `Complete 15 runs on ${d} difficulty.`,                      base: 240,  icon: "calendar",     stat: "played",        target: 15   },
+      { key: "top4_10", title: "Top-Four Staple",   desc: d => `Finish Top 4 (or SF+) 10 times on ${d}.`,                   base: 320,  icon: "trending-up",  stat: "top4",          target: 10   },
+      { key: "w5",      title: "Serial Winner",     desc: d => `Win 5 trophies on ${d} difficulty.`,                        base: 420,  icon: "trophy",       stat: "titles",        target: 5    },
+      { key: "comps3",  title: "Globe Trotter",     desc: d => `Win 3 different competitions on ${d}.`,                     base: 400,  icon: "globe",        stat: "compsWonCount", target: 3    },
+      { key: "q10_3",   title: "3× Spotless 10/10", desc: d => `Score 3 perfect 10/10 trivia rounds on ${d}.`,              base: 450,  icon: "flame",        stat: "perfectRounds", target: 3    },
+      { key: "award5",  title: "Star Factory",      desc: d => `Win 5 Golden Boot or Playmaker awards on ${d}.`,            base: 360,  icon: "target",       stat: "indivAwards",   target: 5    },
+      { key: "ovr88",   title: "88+ OVR Squad",     desc: d => `Finish a season with an 88+ OVR squad on ${d}.`,            base: 280,  icon: "star",         stat: "bestOvr",       target: 88   },
+      { key: "inv1",    title: "Invincible",        desc: d => `Finish an unbeaten campaign (0 losses) on ${d}.`,           base: 380,  icon: "shield-check", stat: "invincible",    target: 1    },
+      // Long-Term (8)
+      { key: "g40",     title: "Veteran",           desc: d => `Complete 40 runs on ${d} difficulty.`,                      base: 650,  icon: "medal",        stat: "played",        target: 40   },
+      { key: "g100",    title: "Centurion",         desc: d => `Complete 100 runs on ${d} difficulty.`,                     base: 1400, icon: "sparkles",     stat: "played",        target: 100, hardLegend: true },
+      { key: "w20",     title: "Dynasty Boss",      desc: d => `Win 20 trophies on ${d} difficulty.`,                       base: 1200, icon: "crown",        stat: "titles",        target: 20   },
+      { key: "w35",     title: "35-Crown Ruler",    desc: d => `Win 35 trophies on ${d} difficulty.`,                       base: 1800, icon: "crown",        stat: "titles",        target: 35   },
+      { key: "comps7",  title: "Grand Slam",        desc: d => `Win all 7 competitions on ${d} difficulty.`,                base: 1400, icon: "globe",        stat: "compsWonCount", target: 7,   bonusItem: "pu_legend", bonusLabel: "+1 Legend" },
+      { key: "inv3",    title: "Untouchable",       desc: d => `Finish 3 unbeaten campaigns on ${d}.`,                      base: 950,  icon: "shield-check", stat: "invincible",    target: 3    },
+      { key: "q500",    title: "500 Trivia Right",  desc: d => `Answer 500 trivia questions right on ${d}.`,                base: 750,  icon: "book-open",    stat: "triviaCorrect", target: 500  },
+      { key: "q1000",   title: "1,000 Trivia Right",desc: d => `Answer 1,000 trivia questions right on ${d}.`,              base: 1300, icon: "book-open",    stat: "triviaCorrect", target: 1000 }
     ];
 
     const DIFF_ACHIEVEMENTS = [];
@@ -9024,6 +9122,7 @@
       marketPos: "ALL",
       marketSearch: "",
       marketSort: "val_desc",
+      marketLimit: 25,
       showOvrInMarket: false,
       formation: "4-3-3",
       resultsTab: "table",
@@ -9281,8 +9380,14 @@
       if (drafted.length === 0) { showToast("Sign at least one player first before using World-Class Coach!", "amber"); return; }
 
       const grid = document.getElementById("legend-modal-grid");
+      const cardEl = document.getElementById("legend-modal-card");
+      const eyebrowEl = document.getElementById("legend-modal-eyebrow");
       const titleEl = document.querySelector("#legend-modal h3");
-      if (titleEl) titleEl.textContent = "World-Class Coach (+3 to +7 OVR)";
+      const subEl = document.getElementById("legend-modal-subtitle");
+      if (cardEl) { cardEl.classList.remove("border-amber-400/50"); cardEl.classList.add("border-emerald-400/50"); }
+      if (eyebrowEl) { eyebrowEl.textContent = "World-Class Coach"; eyebrowEl.className = "text-xs font-extrabold uppercase tracking-widest text-emerald-300"; }
+      if (titleEl) titleEl.textContent = "Boost a Player (+3 to +7 OVR)";
+      if (subEl) subEl.textContent = "Pick one drafted player to permanently boost for this season, or back out to keep your Coach card.";
       grid.innerHTML = drafted.map(p => `
         <div class="p-3.5 rounded-2xl bg-slate-950/90 border border-emerald-400/40 flex items-center justify-between gap-3">
           <div>
@@ -9336,8 +9441,14 @@
         return;
       }
       const grid = document.getElementById("legend-modal-grid");
+      const cardEl = document.getElementById("legend-modal-card");
+      const eyebrowEl = document.getElementById("legend-modal-eyebrow");
       const titleEl = document.querySelector("#legend-modal h3");
+      const subEl = document.getElementById("legend-modal-subtitle");
+      if (cardEl) { cardEl.classList.remove("border-emerald-400/50"); cardEl.classList.add("border-amber-400/50"); }
+      if (eyebrowEl) { eyebrowEl.textContent = "Loan a Legend"; eyebrowEl.className = "text-xs font-extrabold uppercase tracking-widest text-amber-300"; }
       if (titleEl) titleEl.textContent = "Loan a 97 OVR Legend (€0M)";
+      if (subEl) subEl.textContent = "Pick one iconic legend to drop into an open matching position slot in your Starting XI for this season.";
       const slots = getFormationSlots(state.formation);
       grid.innerHTML = LEGENDS_POOL.map(leg => {
         const legPositions = getPlayerPositions(leg);
@@ -9829,8 +9940,19 @@
       }
 
       const benchSlots = getBenchSlots(sess.difficulty);
+      const primaryGrp = POS_GROUP[player.pos];
       const pGroups = [...new Set(pPositions.map(pos => POS_GROUP[pos]))];
-      const openBench = benchSlots.find(b => pGroups.includes(b.grp) && !sess.bench[b.slotKey]);
+      const filterGrp = state.marketPos !== "ALL" ? (POS_GROUP[state.marketPos] || state.marketPos) : null;
+      let openBench = null;
+      if (filterGrp && pGroups.includes(filterGrp)) {
+        openBench = benchSlots.find(b => b.grp === filterGrp && !sess.bench[b.slotKey]);
+      }
+      if (!openBench && primaryGrp) {
+        openBench = benchSlots.find(b => b.grp === primaryGrp && !sess.bench[b.slotKey]);
+      }
+      if (!openBench) {
+        openBench = benchSlots.find(b => pGroups.includes(b.grp) && !sess.bench[b.slotKey]);
+      }
       if (openBench) {
         sess.bench[openBench.slotKey] = { ...player, paidValue: cost, assignedPos: openBench.label };
         consumeContract();
@@ -9841,6 +9963,115 @@
       }
 
       showToast(`No open ${pPositions.join("/")} slot in Starting XI or Bench.`, "amber");
+    }
+
+    let activeDraftDrag = null;
+
+    function canPlayerFitSlot(player, targetZone, targetPos, targetGrp) {
+      if (!player) return false;
+      const pPositions = getPlayerPositions(player);
+      if (targetZone === "xi") {
+        if (player.isAcademy) return POS_GROUP[player.pos] === POS_GROUP[targetPos];
+        return pPositions.includes(targetPos);
+      }
+      if (targetZone === "bench") {
+        if (player.isAcademy) return POS_GROUP[player.pos] === targetGrp;
+        return pPositions.some(pos => POS_GROUP[pos] === targetGrp);
+      }
+      return false;
+    }
+
+    function handleDraftDrop(payload, targetZone, targetSlotKey, targetPos, targetGrp, targetLabel) {
+      const sess = state.session;
+      if (!sess || !payload) return;
+      if (!sess.bench) sess.bench = {};
+
+      // Release by dragging a drafted XI/Bench player onto the market panel
+      if (targetZone === "market") {
+        if (payload.source === "xi" && payload.slotKey) removeSlot(payload.slotKey);
+        else if (payload.source === "bench" && payload.slotKey) removeBenchSlot(payload.slotKey);
+        return;
+      }
+
+      // Case 1: Dragged from Transfer Market -> specific XI or Bench slot
+      if (payload.source === "market") {
+        const pool = getPlayersForCompetition(sess.compId);
+        const player = pool.find(p => p.id === payload.playerId);
+        if (!player) return;
+        if (getAllDraftedPlayers().some(p => p.id === player.id)) {
+          showToast(`${player.name} is already in your squad.`, "amber");
+          return;
+        }
+        if (!canPlayerFitSlot(player, targetZone, targetPos, targetGrp)) {
+          const pTags = getPlayerPositions(player).join("/");
+          showToast(`${player.name} (${pTags}) can't play ${targetPos || targetLabel}.`, "amber");
+          return;
+        }
+        const existing = targetZone === "xi" ? sess.squad[targetSlotKey] : sess.bench[targetSlotKey];
+        const refund = existing ? (existing.paidValue !== undefined ? existing.paidValue : (existing.isAcademy || existing.isLegend ? 0 : existing.value)) : 0;
+        const cost = getPlayerCost(player);
+        if (cost > getRemainingBudget() + refund + 0.001) {
+          showToast(`Not enough budget for ${player.name} (€${cost}M).`, "rose");
+          return;
+        }
+
+        const assignedPos = targetZone === "xi" ? targetPos : targetLabel;
+        if (targetZone === "xi") sess.squad[targetSlotKey] = { ...player, paidValue: cost, assignedPos };
+        else sess.bench[targetSlotKey] = { ...player, paidValue: cost, assignedPos };
+
+        if (sess.contractArmed) {
+          sess.contractArmed = false;
+          if (!sess.usedPowerups) sess.usedPowerups = {};
+          sess.usedPowerups.pu_contract = true;
+          state.powerups.pu_contract = Math.max(0, (state.powerups.pu_contract || 1) - 1);
+          if (state.careerStats) state.careerStats.powerupsUsed = (state.careerStats.powerupsUsed || 0) + 1;
+          evaluateAllProgressiveAchievements();
+          saveState();
+          showToast(`Contract Expiring used! Signed ${player.name} at 60% OFF (€${cost}M)!`, "amber");
+        } else if (existing) {
+          showToast(`Swapped ${existing.name} out for ${player.name} (${assignedPos})!`, "emerald");
+        } else if (targetZone === "bench") {
+          showToast(`${player.name} added to your ${targetLabel} Bench!`, "emerald");
+        }
+        sfx.sign();
+        render();
+        return;
+      }
+
+      // Case 2: Dragged from Starting XI or Bench -> Move or Swap
+      if (payload.source === "xi" || payload.source === "bench") {
+        if (payload.source === targetZone && payload.slotKey === targetSlotKey) return;
+        const srcMap = payload.source === "xi" ? sess.squad : sess.bench;
+        const dstMap = targetZone === "xi" ? sess.squad : sess.bench;
+        const srcPlayer = srcMap[payload.slotKey];
+        if (!srcPlayer) return;
+
+        if (!canPlayerFitSlot(srcPlayer, targetZone, targetPos, targetGrp)) {
+          const pTags = getPlayerPositions(srcPlayer).join("/");
+          showToast(`${srcPlayer.name} (${pTags}) can't play ${targetPos || targetLabel}.`, "amber");
+          return;
+        }
+
+        const dstPlayer = dstMap[targetSlotKey];
+        if (dstPlayer) {
+          if (!canPlayerFitSlot(dstPlayer, payload.source, payload.slotPos, payload.slotGrp)) {
+            showToast(`Can't swap: ${dstPlayer.name} can't play ${payload.slotPos || payload.slotLabel}.`, "amber");
+            return;
+          }
+          srcMap[payload.slotKey] = { ...dstPlayer, assignedPos: payload.source === "xi" ? payload.slotPos : payload.slotLabel };
+          dstMap[targetSlotKey] = { ...srcPlayer, assignedPos: targetZone === "xi" ? targetPos : targetLabel };
+          sfx.sign();
+          showToast(`Swapped ${srcPlayer.name} ↔ ${dstPlayer.name}!`, "emerald");
+          render();
+          return;
+        }
+
+        // Empty target slot: clean move
+        delete srcMap[payload.slotKey];
+        dstMap[targetSlotKey] = { ...srcPlayer, assignedPos: targetZone === "xi" ? targetPos : targetLabel };
+        sfx.sign();
+        render();
+      }
     }
 
     function removeSlot(slotKey) {
@@ -9944,7 +10175,8 @@
       }
 
       for (const b of benchSlots) {
-        const cands = pool.filter(p => getPlayerPositions(p).some(pos => POS_GROUP[pos] === b.grp) && !chosenIds.has(p.id)).sort((a, b2) => getPlayerCost(a) - getPlayerCost(b2));
+        const primaryCands = pool.filter(p => POS_GROUP[p.pos] === b.grp && !chosenIds.has(p.id)).sort((a, b2) => getPlayerCost(a) - getPlayerCost(b2));
+          const cands = primaryCands.length ? primaryCands : pool.filter(p => getPlayerPositions(p).some(pos => POS_GROUP[pos] === b.grp) && !chosenIds.has(p.id)).sort((a, b2) => getPlayerCost(a) - getPlayerCost(b2));
         if (cands[0] && getPlayerCost(cands[0]) <= budget + 0.001) {
           const cost = getPlayerCost(cands[0]);
           chosenIds.add(cands[0].id);
@@ -11283,10 +11515,25 @@
       const signedIds = new Set(getAllDraftedPlayers().map(p => p.id));
       const slots = getFormationSlots(state.formation);
 
-      let market = getTop25PositionPool(compPlayers, state.marketPos).filter(p => {
+      const POS_GROUP_FILTERS = new Set(["DEF", "MID", "FWD"]);
+      const isGroupFilter = POS_GROUP_FILTERS.has(state.marketPos);
+      const posOrderIdx = pos => {
+        const i = ALL_POSITIONS.indexOf(pos);
+        return i === -1 ? 99 : i;
+      };
+
+      let market = compPlayers.filter(p => {
+        const pPositions = getPlayerPositions(p);
+        if (state.marketPos !== "ALL") {
+          if (isGroupFilter) {
+            if (!pPositions.some(pos => POS_GROUP[pos] === state.marketPos)) return false;
+          } else if (!pPositions.includes(state.marketPos)) {
+            return false;
+          }
+        }
         if (state.marketSearch) {
-          const q = state.marketSearch.toLowerCase();
-          if (!p.name.toLowerCase().includes(q) && !p.club.toLowerCase().includes(q)) return false;
+          const q = state.marketSearch.toLowerCase().trim();
+          if (q && !p.name.toLowerCase().includes(q) && !(p.club || "").toLowerCase().includes(q)) return false;
         }
         return true;
       });
@@ -11296,7 +11543,15 @@
         return parts[parts.length - 1].toLowerCase();
       };
       const activeSort = (!showOvr && (state.marketSort === "ovr_desc" || state.marketSort === "ovr_asc")) ? "lname_asc" : state.marketSort;
-      if (activeSort === "lname_asc") market.sort((a, b) => getLastName(a.name).localeCompare(getLastName(b.name)) || a.name.localeCompare(b.name));
+      if (activeSort === "pos_asc") {
+        market.sort((a, b) =>
+          posOrderIdx(a.pos) - posOrderIdx(b.pos) ||
+          (showOvr ? (b.ovr - a.ovr) : 0) ||
+          (b.value - a.value) ||
+          getLastName(a.name).localeCompare(getLastName(b.name))
+        );
+      }
+      else if (activeSort === "lname_asc") market.sort((a, b) => getLastName(a.name).localeCompare(getLastName(b.name)) || a.name.localeCompare(b.name));
       else if (activeSort === "val_desc") market.sort((a, b) => b.value - a.value || getLastName(a.name).localeCompare(getLastName(b.name)));
       else if (activeSort === "val_asc") market.sort((a, b) => a.value - b.value || getLastName(a.name).localeCompare(getLastName(b.name)));
       else if (activeSort === "name_asc") market.sort((a, b) => a.name.localeCompare(b.name));
@@ -11314,9 +11569,17 @@
         const cost = getPlayerCost(p);
         const canAfford = cost <= remBudget + 0.001;
         const tier = (!isSigned && hasSlot && canAfford) ? 0 : isSigned ? 1 : 2;
-        return { p, pPositions, isSigned, hasSlot, hasXiSlot, hasBenchSlot, cost, canAfford, tier };
+        const primaryMatch = state.marketPos === "ALL"
+          ? 0
+          : isGroupFilter
+            ? (POS_GROUP[p.pos] === state.marketPos ? 0 : 1)
+            : (p.pos === state.marketPos ? 0 : 1);
+        return { p, pPositions, isSigned, hasSlot, hasXiSlot, hasBenchSlot, cost, canAfford, tier, primaryMatch };
       });
-      withStatus.sort((a, b) => a.tier - b.tier);
+      withStatus.sort((a, b) => a.tier - b.tier || a.primaryMatch - b.primaryMatch);
+      const currentLimit = state.marketSearch && state.marketSearch.trim() ? Math.max(50, state.marketLimit || 25) : (state.marketLimit || 25);
+      const shownList = withStatus.slice(0, currentLimit);
+      const remainingCount = Math.max(0, withStatus.length - shownList.length);
 
       let firstUnavailableShown = false;
 
@@ -11396,7 +11659,7 @@
                         const tierBorder = p.isLegend ? "border-amber-300 ring-2 ring-amber-400/40" : showOvr ? (p.ovr >= 90 ? "border-amber-400/80" : p.ovr >= 85 ? "border-emerald-400/70" : "border-sky-400/60") : "border-emerald-400/70";
                         const ovrBadge = p.ovr >= 90 ? "bg-amber-400 text-slate-950" : "bg-emerald-400 text-slate-950";
                         return `
-                          <button data-remove-slot="${slotKey}" class="remove-slot-btn player-fut-card group relative w-[78px] sm:w-[90px] p-1.5 rounded-2xl border-2 ${tierBorder} text-center" title="Click to release">
+                          <button draggable="true" data-drag-source="xi" data-slot-key="${slotKey}" data-slot-pos="${pos}" data-drop-zone="xi" data-remove-slot="${slotKey}" class="remove-slot-btn dnd-draggable dnd-drop-target player-fut-card group relative w-[78px] sm:w-[90px] p-1.5 rounded-2xl border-2 ${tierBorder} text-center" title="Drag to move/swap · Click to release">
                             <span class="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black hidden group-hover:flex items-center justify-center shadow">✕</span>
                             <div class="flex items-center justify-between mb-0.5">
                               ${showOvr || p.isLegend
@@ -11411,7 +11674,7 @@
                         `;
                       }
                       return `
-                        <button data-slot-pos="${pos}" class="slot-filter-btn btn-pop w-[78px] sm:w-[90px] py-2.5 px-1.5 rounded-2xl bg-slate-950/55 border-2 border-dashed border-white/35 hover:border-lime-300 text-center backdrop-blur-sm">
+                        <button data-slot-key="${slotKey}" data-slot-pos="${pos}" data-drop-zone="xi" class="slot-filter-btn dnd-drop-target btn-pop w-[78px] sm:w-[90px] py-2.5 px-1.5 rounded-2xl bg-slate-950/55 border-2 border-dashed border-white/35 hover:border-lime-300 text-center backdrop-blur-sm">
                           <div class="font-display text-sm font-extrabold text-white">+ ${pos}</div>
                           <div class="text-[9px] font-semibold text-emerald-200/80">Tap to Filter</div>
                         </button>
@@ -11431,7 +11694,7 @@
                       const bp = sess.bench && sess.bench[b.slotKey];
                       if (bp) {
                         return `
-                          <button data-remove-bench="${b.slotKey}" class="remove-bench-btn btn-pop p-1.5 rounded-xl bg-slate-900 border border-sky-400/50 text-center group relative" title="Click to release">
+                          <button draggable="true" data-drag-source="bench" data-slot-key="${b.slotKey}" data-slot-grp="${b.grp}" data-slot-label="${b.label}" data-drop-zone="bench" data-remove-bench="${b.slotKey}" class="remove-bench-btn dnd-draggable dnd-drop-target btn-pop p-1.5 rounded-xl bg-slate-900 border border-sky-400/50 text-center group relative" title="Drag to move/swap · Click to release">
                             <span class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black hidden group-hover:flex items-center justify-center">✕</span>
                             <div class="text-[9px] font-black text-sky-300">${b.label}</div>
                             <div class="text-[10px] font-extrabold text-white truncate">${escapeHtml(bp.name.split(" ").slice(-1)[0])}</div>
@@ -11439,9 +11702,8 @@
                           </button>
                         `;
                       }
-                      const firstPosForGrp = b.grp === "GK" ? "GK" : b.grp === "DEF" ? "CB" : b.grp === "MID" ? "CM" : "CF";
                       return `
-                        <button data-slot-pos="${firstPosForGrp}" class="slot-filter-btn btn-pop p-1.5 rounded-xl bg-slate-950/60 border border-dashed border-sky-300/40 hover:border-sky-300 text-center">
+                        <button data-slot-key="${b.slotKey}" data-slot-grp="${b.grp}" data-slot-label="${b.label}" data-drop-zone="bench" data-slot-pos="${b.grp}" class="slot-filter-btn dnd-drop-target btn-pop p-1.5 rounded-xl bg-slate-950/60 border border-dashed border-sky-300/40 hover:border-sky-300 text-center">
                           <div class="text-[10px] font-extrabold text-sky-200">+ ${b.label}</div>
                           <div class="text-[8px] text-slate-400">Bench</div>
                         </button>
@@ -11450,18 +11712,20 @@
                   </div>
                 </div>
               ` : ""}
-              <p class="relative z-10 text-[11px] font-medium text-emerald-100/85 text-center mt-2 bg-slate-950/45 py-1.5 rounded-lg">Tap an empty slot to filter</p>
+              <p class="relative z-10 text-[11px] font-medium text-emerald-100/85 text-center mt-2 bg-slate-950/45 py-1.5 rounded-lg">Tap an empty slot to filter · Drag players onto pitch or bench to sign &amp; swap</p>
             </div>
 
-            <!-- Transfer Market: Top 25 Per Position, Multi-Pos, Unavailable at Bottom -->
-            <div class="lg:col-span-7 sport-card rounded-3xl p-5 flex flex-col">
+            <!-- Transfer Market: Full Roster Searchable, 25 Shown + Show More -->
+            <div id="market-drop-release" class="lg:col-span-7 sport-card rounded-3xl p-5 flex flex-col transition">
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 class="font-display text-2xl font-extrabold uppercase text-white">${comp.flag} ${comp.name} Market (${withStatus.length} Shown)</h3>
+                <h3 class="font-display text-2xl font-extrabold uppercase text-white">${comp.flag} ${comp.name} Market</h3>
+                <span class="px-2.5 py-1 rounded-xl bg-slate-900 border border-white/10 text-xs font-extrabold text-slate-300">Showing <span class="text-emerald-300">${shownList.length}</span> of ${withStatus.length}</span>
               </div>
 
               <div class="flex flex-wrap gap-2 mb-3">
                 <input id="market-search-input" type="text" placeholder="Scout by player or club..." value="${escapeHtml(state.marketSearch)}" class="flex-1 min-w-[160px] px-3.5 py-2 rounded-xl bg-slate-950 border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
                 <select id="market-sort-select" class="px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs font-bold text-slate-200">
+                  <option value="pos_asc" ${activeSort === "pos_asc" ? "selected" : ""}>Position: GK → FWD</option>
                   <option value="lname_asc" ${activeSort === "lname_asc" ? "selected" : ""}>Last Name: A → Z</option>
                   <option value="val_desc" ${activeSort === "val_desc" ? "selected" : ""}>Value: High → Low</option>
                   <option value="val_asc" ${activeSort === "val_asc" ? "selected" : ""}>Value: Low → High</option>
@@ -11472,14 +11736,25 @@
               </div>
 
               <div class="flex flex-wrap gap-1 mb-3">
-                ${["ALL", ...ALL_POSITIONS].map(pos => {
+                ${["ALL", "DEF", "MID", "FWD", ...ALL_POSITIONS].map(pos => {
                   const active = state.marketPos === pos;
-                  return `<button data-pos-filter="${pos}" class="pos-filter-btn btn-pop px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${active ? "bg-emerald-400 text-slate-950" : "bg-slate-900 border border-white/10 text-slate-300 hover:bg-slate-800"}">${pos}</button>`;
+                  const isGrp = pos === "DEF" || pos === "MID" || pos === "FWD";
+                  const needsPos = pos !== "ALL" && (
+                    isGrp
+                      ? (slots.some(s => POS_GROUP[s.pos] === pos && !sess.squad[s.slotKey]) || benchSlots.some(b => b.grp === pos && !(sess.bench && sess.bench[b.slotKey])))
+                      : slots.some(s => s.pos === pos && !sess.squad[s.slotKey])
+                  );
+                  const baseCls = active
+                    ? "bg-emerald-400 text-slate-950 border-emerald-300"
+                    : isGrp
+                      ? "bg-sky-500/15 border-sky-400/35 text-sky-200 hover:bg-sky-500/25"
+                      : "bg-slate-900 border-white/10 text-slate-300 hover:bg-slate-800";
+                  return `<button data-pos-filter="${pos}" class="pos-filter-btn btn-pop px-2.5 py-1 rounded-lg text-[11px] font-extrabold border inline-flex items-center gap-1 ${baseCls}">${pos}${needsPos && !active ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Open slot"></span>` : ""}</button>`;
                 }).join("")}
               </div>
 
               <div class="nice-scroll space-y-2 max-h-[450px] overflow-y-auto pr-1.5">
-                ${withStatus.length === 0 ? `<div class="text-center py-10 text-sm text-slate-400">No players match your scouting filter.</div>` : withStatus.map(({ p, pPositions, isSigned, hasSlot, hasXiSlot, hasBenchSlot, cost, canAfford, tier }) => {
+                ${shownList.length === 0 ? `<div class="text-center py-10 text-sm text-slate-400">No players match your scouting filter.</div>` : shownList.map(({ p, pPositions, isSigned, hasSlot, hasXiSlot, hasBenchSlot, cost, canAfford, tier }) => {
                   const grp = POS_GROUP[p.pos];
                   const posColors = { GK: "bg-amber-500/20 text-amber-300 border-amber-400/30", DEF: "bg-sky-500/20 text-sky-300 border-sky-400/30", MID: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30", FWD: "bg-rose-500/20 text-rose-300 border-rose-400/30" }[grp];
 
@@ -11502,7 +11777,7 @@
                   ).join("");
 
                   return `${dividerHtml}
-                    <div class="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-950/75 border ${isSigned ? "border-emerald-400/60 bg-emerald-950/25" : tier === 2 ? "border-white/5 opacity-55" : "border-white/10 hover:border-white/25"} transition">
+                    <div ${!isSigned ? `draggable="true" data-drag-source="market" data-player-id="${p.id}"` : ""} class="${!isSigned ? "dnd-draggable " : ""}flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-950/75 border ${isSigned ? "border-emerald-400/60 bg-emerald-950/25" : tier === 2 ? "border-white/5 opacity-55" : "border-white/10 hover:border-white/25"} transition" ${!isSigned ? `title="Drag onto a pitch or bench slot"` : ""}>
                       <div class="flex items-center gap-3 min-w-0">
                         <div class="w-10 h-10 rounded-xl bg-slate-900 border border-white/10 flex flex-col items-center justify-center shrink-0">
                           ${showOvr
@@ -11524,6 +11799,12 @@
                     </div>
                   `;
                 }).join("")}
+                ${remainingCount > 0 ? `
+                  <div class="pt-2 pb-1 flex flex-wrap items-center justify-center gap-2">
+                    <button id="btn-market-show-more" class="btn-pop px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-xs font-extrabold">Show More (+${Math.min(25, remainingCount)}) · ${remainingCount} left</button>
+                    <button id="btn-market-show-all" class="btn-pop px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-slate-300 text-xs font-bold">Show All (${withStatus.length})</button>
+                  </div>
+                ` : ""}
               </div>
             </div>
           </div>
@@ -12251,12 +12532,120 @@
         if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
       });
       if (byId("market-sort-select")) byId("market-sort-select").addEventListener("change", e => { state.marketSort = e.target.value; render(); });
-      document.querySelectorAll(".pos-filter-btn").forEach(btn => btn.addEventListener("click", () => { state.marketPos = btn.dataset.posFilter; render(); }));
-      document.querySelectorAll(".slot-filter-btn").forEach(btn => btn.addEventListener("click", () => { state.marketPos = btn.dataset.slotPos; render(); }));
+      document.querySelectorAll(".pos-filter-btn").forEach(btn => btn.addEventListener("click", () => { state.marketPos = btn.dataset.posFilter; state.marketLimit = 25; render(); }));
+      document.querySelectorAll(".slot-filter-btn").forEach(btn => btn.addEventListener("click", () => { state.marketPos = btn.dataset.slotPos; state.marketLimit = 25; render(); }));
+      if (byId("btn-market-show-more")) byId("btn-market-show-more").addEventListener("click", () => { state.marketLimit = (state.marketLimit || 25) + 25; render(); });
+      if (byId("btn-market-show-all")) byId("btn-market-show-all").addEventListener("click", () => { state.marketLimit = 9999; render(); });
       document.querySelectorAll(".sign-player-btn").forEach(btn => btn.addEventListener("click", () => signPlayer(Number(btn.dataset.signId))));
       document.querySelectorAll(".remove-player-btn").forEach(btn => btn.addEventListener("click", () => removePlayerById(Number(btn.dataset.removeId))));
       document.querySelectorAll(".remove-slot-btn").forEach(btn => btn.addEventListener("click", () => removeSlot(btn.dataset.removeSlot)));
       document.querySelectorAll(".remove-bench-btn").forEach(btn => btn.addEventListener("click", () => removeBenchSlot(btn.dataset.removeBench)));
+
+      // Drag-and-Drop in Drafting Phase (Market -> XI/Bench, XI <-> Bench, Drafted -> Market to release)
+      const clearDndHighlights = () => {
+        document.querySelectorAll(".dnd-dragging, .dnd-valid, .dnd-over, .dnd-release-zone, .dnd-release-over").forEach(el => {
+          el.classList.remove("dnd-dragging", "dnd-valid", "dnd-over", "dnd-release-zone", "dnd-release-over");
+        });
+      };
+
+      document.querySelectorAll(".dnd-draggable").forEach(el => {
+        el.addEventListener("dragstart", e => {
+          const src = el.dataset.dragSource;
+          const payload = src === "market"
+            ? { source: "market", playerId: Number(el.dataset.playerId) }
+            : { source: src, slotKey: el.dataset.slotKey, slotPos: el.dataset.slotPos || "", slotGrp: el.dataset.slotGrp || "", slotLabel: el.dataset.slotLabel || el.dataset.slotPos || "" };
+          activeDraftDrag = payload;
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            try { e.dataTransfer.setData("text/plain", JSON.stringify(payload)); } catch (_) {}
+          }
+          el.classList.add("dnd-dragging");
+
+          // Highlight compatible drop targets
+          const sess = state.session;
+          if (sess) {
+            let dragPlayer = null;
+            if (src === "market") dragPlayer = getPlayersForCompetition(sess.compId).find(p => p.id === payload.playerId);
+            else if (src === "xi") dragPlayer = sess.squad[payload.slotKey];
+            else if (src === "bench") dragPlayer = sess.bench && sess.bench[payload.slotKey];
+
+            if (dragPlayer) {
+              document.querySelectorAll(".dnd-drop-target").forEach(tgt => {
+                const tz = tgt.dataset.dropZone;
+                const tk = tgt.dataset.slotKey;
+                const tp = tgt.dataset.slotPos || "";
+                const tg = tgt.dataset.slotGrp || "";
+                if (src === tz && payload.slotKey === tk) return;
+                if (!canPlayerFitSlot(dragPlayer, tz, tp, tg)) return;
+                if (src === "xi" || src === "bench") {
+                  const dstP = tz === "xi" ? sess.squad[tk] : (sess.bench && sess.bench[tk]);
+                  if (dstP && !canPlayerFitSlot(dstP, src, payload.slotPos, payload.slotGrp)) return;
+                }
+                tgt.classList.add("dnd-valid");
+              });
+              if (src === "xi" || src === "bench") {
+                const mkt = byId("market-drop-release");
+                if (mkt) mkt.classList.add("dnd-release-zone");
+              }
+            }
+          }
+        });
+        el.addEventListener("dragend", () => {
+          activeDraftDrag = null;
+          clearDndHighlights();
+        });
+      });
+
+      document.querySelectorAll(".dnd-drop-target").forEach(tgt => {
+        tgt.addEventListener("dragover", e => {
+          if (!activeDraftDrag) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          tgt.classList.add("dnd-over");
+        });
+        tgt.addEventListener("dragleave", () => {
+          tgt.classList.remove("dnd-over");
+        });
+        tgt.addEventListener("drop", e => {
+          e.preventDefault();
+          let payload = activeDraftDrag;
+          if (!payload && e.dataTransfer) {
+            try { payload = JSON.parse(e.dataTransfer.getData("text/plain")); } catch (_) {}
+          }
+          clearDndHighlights();
+          activeDraftDrag = null;
+          if (!payload) return;
+          handleDraftDrop(
+            payload,
+            tgt.dataset.dropZone,
+            tgt.dataset.slotKey,
+            tgt.dataset.slotPos || "",
+            tgt.dataset.slotGrp || "",
+            tgt.dataset.slotLabel || tgt.dataset.slotPos || ""
+          );
+        });
+      });
+
+      const marketReleaseEl = byId("market-drop-release");
+      if (marketReleaseEl) {
+        marketReleaseEl.addEventListener("dragover", e => {
+          if (!activeDraftDrag || activeDraftDrag.source === "market") return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          marketReleaseEl.classList.add("dnd-release-over");
+        });
+        marketReleaseEl.addEventListener("dragleave", () => {
+          marketReleaseEl.classList.remove("dnd-release-over");
+        });
+        marketReleaseEl.addEventListener("drop", e => {
+          if (!activeDraftDrag || activeDraftDrag.source === "market") return;
+          e.preventDefault();
+          const payload = activeDraftDrag;
+          clearDndHighlights();
+          activeDraftDrag = null;
+          handleDraftDrop(payload, "market", "", "", "", "");
+        });
+      }
 
       // Results events
       if (byId("btn-play-again")) byId("btn-play-again").addEventListener("click", () => startSeason(false));
@@ -12303,7 +12692,18 @@
     // Global Listeners
     document.getElementById("nav-brand-btn").addEventListener("click", () => { state.view = "home"; render(); });
     document.getElementById("header-coins-btn").addEventListener("click", () => { state.view = "shop"; render(); });
-    document.getElementById("legend-modal-close-btn").addEventListener("click", () => document.getElementById("legend-modal").classList.add("hidden"));
+    const closeLegendOrCoachModal = () => document.getElementById("legend-modal").classList.add("hidden");
+    document.getElementById("legend-modal-close-btn").addEventListener("click", closeLegendOrCoachModal);
+    document.getElementById("legend-modal-back-btn").addEventListener("click", closeLegendOrCoachModal);
+    document.getElementById("legend-modal").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeLegendOrCoachModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const lm = document.getElementById("legend-modal");
+        if (lm && !lm.classList.contains("hidden")) closeLegendOrCoachModal();
+      }
+    });
     document.getElementById("sound-toggle-btn").addEventListener("click", () => {
       state.soundOn = !state.soundOn; saveState(); renderHeader();
       if (window.lucide) window.lucide.createIcons();
